@@ -1,8 +1,4 @@
-# =============================================================
-# .gitignore para Unity 6.3 LTS (proyecto 3D)
-# =============================================================
-
-# --- Carpetas generadas por Unity (se regeneran solas) ---
+# Carpetas generadas por Unity
 /[Ll]ibrary/
 /[Tt]emp/
 /[Oo]bj/
@@ -10,33 +6,27 @@
 /[Bb]uilds/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
-
-# --- Capturas de memoria y grabaciones ---
 /[Mm]emoryCaptures/
 /[Rr]ecordings/
 
-# --- Assets generados automáticamente por Unity ---
-# (si usas Addressables, descomenta las líneas de abajo)
-/[Aa]ssets/Plugins/Editor/JetBrains*
-/[Aa]ssets/[Ss]treamingAssets/aa.meta
-/[Aa]ssets/[Ss]treamingAssets/aa/*
-# /[Aa]ssets/AddressableAssetsData/link.xml*
-# /[Aa]ssets/AddressableAssetsData/*/*.bin*
+# Addressables y StreamingAssets generados
+/[Aa]ssets/AddressableAssetsData/*/*.bin*
+/[Aa]ssets/StreamingAssets/aa*
 
-# --- Archivos de caché de Asset Store / Package Manager ---
-/[Aa]ssets/AssetStoreTools*
-
-# --- Cachés de Visual Studio / Rider / VS Code ---
+# IDEs
 .vs/
 .idea/
 .vscode/
+.gradle/
+ExportedObj/
+.consulo/
 *.csproj
-*.unityproj
 *.sln
+*.slnx
 *.suo
-*.tmp
 *.user
 *.userprefs
+*.unityproj
 *.pidb
 *.booproj
 *.svd
@@ -44,57 +34,17 @@
 *.mdb
 *.opendb
 *.VC.db
-.vsconfig
-*.sln.DotSettings.user
-.utmp/
-.consulo/
-*.DotSettings.user
-/[Aa]ssets/Plugins/Editor/JetBrains*
 
-# --- Archivos de Gradle / Android ---
+# Builds y crashes
 *.apk
 *.aab
 *.unitypackage
-*.unitypackage.meta
 *.app
-ExportedObj/
 sysinfo.txt
 crashlytics-build.properties
+mono_crash.*
 
-# --- Archivos de builds de iOS ---
-/[Ii]os[Bb]uild/*
-
-# --- Datos de Unity Cloud / Accelerator ---
-/[Aa]ssets/Plugins/Android/*.aar.tmp
-
-# --- Resultados de tests y cobertura ---
-InitTestScene*.unity*
-/[Cc]overage/
-TestResults/
-*.nunit.xml
-
-# --- Sistema operativo ---
+# Sistema operativo
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
 Thumbs.db
-ehthumbs.db
-Desktop.ini
-$RECYCLE.BIN/
-
-# --- Misceláneo ---
-*.log
-*.swp
-*~
-*.orig
-
-# =============================================================
-# NOTAS
-# =============================================================
-# NO ignores: Assets/, Packages/ (incluyendo manifest.json y
-# packages-lock.json), ProjectSettings/ ni los archivos .meta.
-# Los .meta son imprescindibles para conservar las referencias
-# entre assets (GUIDs).
-# =============================================================
+desktop.ini
