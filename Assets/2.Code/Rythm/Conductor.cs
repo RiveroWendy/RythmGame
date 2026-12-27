@@ -13,11 +13,20 @@ public class Conductor : MonoBehaviour
     public double SecondsPerBeat => 60.0 / _bpm;
     public double SongTime => AudioSettings.dspTime - _dspStart - _offset;
     public double SongEnd => GetComponent<AudioSource>().clip.length - _offset;
-    public bool Finished => SongTime >= SongEnd;
+    public bool Finished => Started && SongTime >= SongEnd;
+    public bool Started { get; private set; }
+    //public bool Finished => Started && SongTime >= SongEnd;
+
     private void Awake()
     {
-        Instance = this;
+        Instance = this;   // la música ya no arranca sola
+    }
+
+    public void StartSong()
+    {
+        if (Started) return;
+        Started = true;
         _dspStart = AudioSettings.dspTime + _startDelay;
-        GetComponent<AudioSource>().PlayScheduled(_dspStart); // desactiva Play On Awake
+        GetComponent<AudioSource>().PlayScheduled(_dspStart);
     }
 }

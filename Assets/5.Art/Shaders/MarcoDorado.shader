@@ -5,8 +5,8 @@ Shader "Custom/MarcoDorado"
         _GoldDark ("Oro sombra", Color) = (0.36, 0.17, 0.02, 1)
         _GoldColor ("Oro medio", Color) = (0.85, 0.56, 0.12, 1)
         _GoldLight ("Oro luz", Color) = (1.0, 0.88, 0.48, 1)
-        _InnerW ("Hueco: medio ancho", Range(1, 3.6)) = 3.3
-        _InnerH ("Hueco: medio alto", Range(1, 3.6)) = 2.8
+        _InnerW ("Hueco: medio ancho", Range(1, 6.6)) = 3.3
+        _InnerH ("Hueco: medio alto", Range(1, 6.6)) = 2.8
         _Relief ("Relieve tallado", Range(0, 1.5)) = 1
         _Brush ("Pincelada", Range(0, 0.6)) = 0.25
     }

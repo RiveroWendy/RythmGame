@@ -103,10 +103,10 @@ MonoBehaviour:
   active: 1
   postExposure:
     m_OverrideState: 1
-    m_Value: -0.77
+    m_Value: 1.19
   contrast:
     m_OverrideState: 1
-    m_Value: -28.1
+    m_Value: -15.8
   colorFilter:
     m_OverrideState: 0
     m_Value: {r: 1, g: 0.5424528, b: 0.5424528, a: 1}

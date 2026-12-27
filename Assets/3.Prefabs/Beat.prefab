@@ -532,5 +532,7 @@ MonoBehaviour:
   _fadedColor: {r: 0.47211307, g: 0.6698113, b: 0.3949359, a: 1}
   _fillColor: {r: 0.10097487, g: 0.2735849, b: 0.02710039, a: 1}
   _fillFade: {r: 0.4433962, g: 0.102483094, b: 0.102483094, a: 1}
-  _numberText: {fileID: 6578715791906165344}
   _hitColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  _numberText: {fileID: 6578715791906165344}
+  _fadeDuration: 0.3
+  _fadeGrow: 1.25

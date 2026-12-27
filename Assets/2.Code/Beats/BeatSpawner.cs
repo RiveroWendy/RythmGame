@@ -38,6 +38,7 @@ public class BeatSpawner : MonoBehaviour
 
     private IEnumerator Run()
     {
+        yield return new WaitUntil(() => Conductor.Instance.Started);
         Conductor conductor = Conductor.Instance;
         double startBeat = 4;
 

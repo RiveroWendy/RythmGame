@@ -8,6 +8,8 @@ public class Countdown : MonoBehaviour
 
     private IEnumerator Start()
     {
+        _text.gameObject.SetActive(false);
+        yield return new WaitUntil(() => Conductor.Instance.Started);
         _text.gameObject.SetActive(true);
 
         while (Conductor.Instance.TimeToStart > 0)
