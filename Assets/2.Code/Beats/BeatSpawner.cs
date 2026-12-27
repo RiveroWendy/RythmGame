@@ -1,18 +1,21 @@
 using System.Collections;
 using System.Linq;
 using UnityEngine;
-using static UnityEditor.PlayerSettings;
-
+using UnityEngine.Events;
 public class BeatSpawner : MonoBehaviour
 {
     [SerializeField] private Beat _beatPrefab;
     [SerializeField] private Vector2 _boundX;   // (min, max) en X
     [SerializeField] private Vector2 _boundY;   // (min, max) en Y
     [SerializeField] private BeatPattern[] _patterns; // opcional: patrones hechos a mano
-    [SerializeField] private float _timeBetweenPatterns = 1f;
+    //[SerializeField] private float _timeBetweenPatterns = 1f;
     [SerializeField] private float _spawnZ = 5f;
     [SerializeField] private float _margin = 1f;
     private Vector2 _minBounds, _maxBounds;
+    [SerializeField] private float _pauseBetweenPatterns = 0.7f; // segundos con la pantalla libre
+    [SerializeField] private DrawStroke _trazo;
+    [SerializeField] private UnityEvent _onSongEnd;
+
     private void Start()
     {
         ComputeBounds();
@@ -30,27 +33,32 @@ public class BeatSpawner : MonoBehaviour
         _minBounds = new Vector2(bottomLeft.x + _margin, bottomLeft.y + _margin);
         _maxBounds = new Vector2(topRight.x - _margin, topRight.y - _margin);
     }
+
+
+
     private IEnumerator Run()
     {
+        Conductor conductor = Conductor.Instance;
+        double startBeat = 4;
+
         while (true)
         {
             BeatData[] data = ChoosePattern();
-            Vector2 origin = RandomOrigin(data);
-            yield return PlayPattern(data, origin);
-            yield return new WaitForSeconds(_timeBetweenPatterns);
-        }
-    }
+            double lastBeat = startBeat + data.Max(b => b.time);
+            if (lastBeat * conductor.SecondsPerBeat > conductor.SongEnd) break;
 
+            yield return PlayPattern(data, RandomOrigin(data), startBeat);
+
+            double gapSeconds = Beat.ApproachTime + Beat.HitWindow + _pauseBetweenPatterns;
+            startBeat = System.Math.Ceiling(lastBeat + gapSeconds / conductor.SecondsPerBeat);
+        }
+
+        yield return new WaitUntil(() => conductor.Finished);
+        _onSongEnd.Invoke();
+    }
     private BeatData[] ChoosePattern()
     {
-        int r = Random.Range(0, 3 + _patterns.Length);
-        switch (r)
-        {
-            case 0: return PatternGenerator.Line(new Vector2(-3, 0), new Vector2(3, 0), 5, 0.4f);
-            case 1: return PatternGenerator.Circle(2f, 8, 0.3f);
-            case 2: return PatternGenerator.Zigzag(6, 1f, 1f, 0.35f);
-            default: return _patterns[r - 3].beats;
-        }
+        return _patterns[Random.Range(0, _patterns.Length)].beats;
     }
 
     // Elige un origen tal que TODO el patrón quede dentro de los límites
@@ -64,22 +72,38 @@ public class BeatSpawner : MonoBehaviour
             RandomSafe(_minBounds.y - minY, _maxBounds.y - maxY));
     }
 
-    private IEnumerator PlayPattern(BeatData[] data, Vector2 origin)
+    //private IEnumerator PlayPattern(BeatData[] data, Vector2 origin)
+    //{
+    //    var sorted = data.OrderBy(b => b.time).ToArray();
+    //    float start = Time.time;
+
+    //    var chain = sorted.Length > 1 ? new BeatChain(sorted.Length) : null;
+
+    //    for (int i = 0; i < sorted.Length; i++)
+    //    {
+    //        float wait = sorted[i].time - (Time.time - start);
+    //        if (wait > 0) yield return new WaitForSeconds(wait);
+
+    //        Vector3 pos = (Vector3)(origin + sorted[i].position);
+    //        pos.z = 5f;
+    //        Beat beat = Instantiate(_beatPrefab, pos, Quaternion.identity);
+    //        beat.Init(i + 1, chain, i); // número de combo + cadena + índice
+    //    }
+    //}
+    private IEnumerator PlayPattern(BeatData[] data, Vector2 origin, double startBeat)
     {
         var sorted = data.OrderBy(b => b.time).ToArray();
-        float start = Time.time;
-
         var chain = sorted.Length > 1 ? new BeatChain(sorted.Length) : null;
 
         for (int i = 0; i < sorted.Length; i++)
         {
-            float wait = sorted[i].time - (Time.time - start);
-            if (wait > 0) yield return new WaitForSeconds(wait);
-
-            Vector3 pos = (Vector3)(origin + sorted[i].position);
-            pos.z = 5f;
+            double hitTime = (startBeat + sorted[i].time) * Conductor.Instance.SecondsPerBeat;
+            yield return new WaitUntil(() => Conductor.Instance.SongTime >= hitTime - Beat.ApproachTime);
+            if (i == 0) _trazo.CambiarColor();
+            Vector3 pos = origin + sorted[i].position;
+            pos.z = _spawnZ;
             Beat beat = Instantiate(_beatPrefab, pos, Quaternion.identity);
-            beat.Init(i + 1, chain, i); // número de combo + cadena + índice
+            beat.Init(i + 1, hitTime, chain, i);
         }
     }
     private float RandomSafe(float min, float max)

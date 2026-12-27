@@ -14,4 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BeatPattern
   beats:
   - position: {x: 0, y: 0}
-    time: 3
+    time: 5

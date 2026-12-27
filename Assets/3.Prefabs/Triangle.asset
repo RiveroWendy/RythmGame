@@ -10,16 +10,12 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 368e9385226fe024bbacd9cc645bc397, type: 3}
-  m_Name: ZigZag
+  m_Name: Triangle
   m_EditorClassIdentifier: Assembly-CSharp::BeatPattern
   beats:
   - position: {x: 0, y: 0}
-    time: 0
-  - position: {x: 5, y: 3}
-    time: 0
-  - position: {x: 6, y: 0}
-    time: 0
-  - position: {x: 8, y: 3}
-    time: 0
-  - position: {x: 9, y: 0}
-    time: 0
+    time: 10
+  - position: {x: 2, y: 3}
+    time: 10
+  - position: {x: 3, y: 0}
+    time: 10

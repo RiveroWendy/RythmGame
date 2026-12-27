@@ -15,6 +15,19 @@ Shader "Custom/PainterlyLightingURP"
         _StrokeBlur("Difuminado del trazo", Range(0, 5)) = 2
         _StrokeWarp("Deformacion del trazo", Range(0, 0.2)) = 0.05
         _EdgeDarkening("Borde de pigmento", Range(0, 0.5)) = 0.15
+        _WaveAmp("Fuerza de la onda", Range(0, 0.05)) = 0.008
+        _WaveFreq("Frecuencia de la onda", Range(0, 60)) = 20
+        _WaveSpeed("Velocidad de la onda", Range(0, 10)) = 2
+        _BorderWidth("Ancho del borde", Range(0, 0.3)) = 0.08
+        _BorderNoise("Irregularidad", Range(0, 0.3)) = 0.1
+        _BorderScale("Escala del ruido", Range(0.5, 10)) = 3
+        [Toggle] _RecortarPuntas("Recortar tambien las puntas", Float) = 0
+        _Suavidad("Suavidad del borde", Range(0.001, 0.3)) = 0.025
+        _BordeOscuro("Borde oscuro", Range(0, 0.7)) = 0.15
+        _Flores("Flores de agua", Range(0, 1)) = 0
+        _Semilla("Semilla", Float) = 0
+        _Aviso("Color de aviso (plano)", Range(0, 1)) = 0
+        [Enum(Siempre,8,Dentro,3,Fuera,6)] _StencilComp("Mascara", Float) = 8
     }
     SubShader
     {
@@ -26,6 +39,14 @@ Shader "Custom/PainterlyLightingURP"
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
+
+            Stencil
+            {
+                Ref 1
+                Comp [_StencilComp]
+                Pass Keep
+            }
+
             HLSLPROGRAM
             #define _SURFACE_TYPE_TRANSPARENT 1
             #pragma vertex vert
@@ -49,6 +70,10 @@ Shader "Custom/PainterlyLightingURP"
                 float _Glossiness;
                 float _PainterlySmoothness;
                 float _StrokeStrength, _StrokeBlur, _StrokeWarp, _EdgeDarkening;
+                float _WaveAmp, _WaveFreq, _WaveSpeed;
+                float _BorderWidth, _BorderNoise, _BorderScale, _RecortarPuntas;
+                float _Suavidad, _BordeOscuro, _Flores, _Semilla;
+                float _Aviso;
             CBUFFER_END
 
             struct Attributes
@@ -81,13 +106,31 @@ Shader "Custom/PainterlyLightingURP"
                 return OUT;
             }
 
+            float hash21(float2 p)
+            {
+                return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+            }
+
+            float ruidoSuave(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(hash21(i), hash21(i + float2(1, 0)), f.x),
+                            lerp(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), f.x), f.y);
+            }
+
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 c = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, IN.uv) * _Color;
+                // Onda animada: cada eje ondula según la posición en el otro
+                float2 wave = sin(IN.uv.yx * _WaveFreq + _Time.y * _WaveSpeed) * _WaveAmp;
+                float2 uvTrazo = IN.uv + wave;
+
+                half4 c = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uvTrazo) * _Color;
                 half2 warp;
                 warp.x = SAMPLE_TEXTURE2D(_PainterlyGuide, sampler_PainterlyGuide, IN.uv * 0.5).r;
                 warp.y = SAMPLE_TEXTURE2D(_PainterlyGuide, sampler_PainterlyGuide, IN.uv * 0.5 + 0.37).r;
-                float2 guideUV = IN.uv + (warp - 0.5) * _StrokeWarp;
+                float2 guideUV = uvTrazo + (warp - 0.5) * _StrokeWarp;
 
                 half guide = SAMPLE_TEXTURE2D_BIAS(_PainterlyGuide, sampler_PainterlyGuide, guideUV, _StrokeBlur).r;
                 guide = lerp(0.5, guide, _StrokeStrength);
@@ -122,7 +165,28 @@ Shader "Custom/PainterlyLightingURP"
                 col *= 1 - edge * _EdgeDarkening;
                 col += c.rgb * SampleSH(N) * 0.5; // ambiente suave
 
-                return half4(col, c.a);
+                // Borde irregular: distancia a la orilla, mordida con ruido
+                float2 orilla = min(IN.uv, 1.0 - IN.uv);
+                float d = _RecortarPuntas > 0.5 ? min(orilla.x, orilla.y) : orilla.y;
+                float ruido = SAMPLE_TEXTURE2D(_PainterlyGuide, sampler_PainterlyGuide, uvTrazo * _BorderScale).r;
+                d -= ruido * _BorderNoise;
+
+                float mascara = smoothstep(0.0, _Suavidad, d);
+                float banda = 1.0 - smoothstep(_Suavidad, _Suavidad + _BorderWidth + 0.001, d);
+                col *= 1.0 - banda * _BordeOscuro;
+
+                // Flores de agua: centros lavados con un anillo de pigmento
+                float f = ruidoSuave(IN.uv * 4.0 + _Semilla) * 0.7
+                        + ruidoSuave(IN.uv * 13.0 + _Semilla) * 0.3;
+                float centro = smoothstep(0.55, 0.65, f) * _Flores;
+                float anillo = (1.0 - smoothstep(0.0, 0.05, abs(f - 0.55))) * _Flores;
+                col = lerp(col, half3(1, 1, 1), centro * 0.35);
+                col *= 1.0 - anillo * 0.3;
+
+                // aviso: color pleno, sin luz ni sombras, para que se note
+                col = lerp(col, _Color.rgb, _Aviso);
+
+                return half4(col, c.a * mascara * (1.0 - centro * 0.4));
             }
             ENDHLSL
         }

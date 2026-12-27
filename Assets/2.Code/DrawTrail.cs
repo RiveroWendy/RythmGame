@@ -45,8 +45,8 @@ public class DrawTrail : MonoBehaviour
     }
     void Gotear(LineRenderer l)
     {
-        var g = l.GetComponent<GoteoTrazo>();
-        if (g != null) g.Soltar(l, -camLienzo.transform.up, anchoLinea, MarcarSucio);
+       // var g = l.GetComponent<GoteoTrazo>();
+        //if (g != null) g.Soltar(l, -camLienzo.transform.up, anchoLinea, MarcarSucio);
     }
     void LateUpdate()
     {
@@ -67,7 +67,13 @@ public class DrawTrail : MonoBehaviour
             return;
         }
 
-        if (!mouse.leftButton.isPressed) return;
+        if (!mouse.leftButton.isPressed)
+        {
+            // al soltar se termina el arrastre y se cierra el trazo
+            if (BeatChain.Current != null) BeatChain.Current.Dragging = false;
+            FinalizarLinea();
+            return;
+        }
 
         // Beat suelto golpeado con este clic: se pinta solo un punto
         if (mouse.leftButton.wasPressedThisFrame && Beat.SingleHitRecently)
@@ -127,7 +133,7 @@ public class DrawTrail : MonoBehaviour
         go.transform.SetParent(contenedor);
         go.layer = layerDibujo;
         linea = go.AddComponent<LineRenderer>();
-        go.AddComponent<GoteoTrazo>();
+        //go.AddComponent<GoteoTrazo>();
         //linea.startColor = linea.endColor = new Color(1f, 0f, 0f, 1f);
         linea.sharedMaterial = material;
         linea.startWidth = linea.endWidth = anchoLinea;
@@ -135,7 +141,7 @@ public class DrawTrail : MonoBehaviour
         linea.numCapVertices = 8;
         linea.numCornerVertices = 4;
         linea.positionCount = 2;
-        linea.GetComponent<GoteoTrazo>().Soltar(linea, -camDibujo.transform.up, anchoLinea);
+        //linea.GetComponent<GoteoTrazo>().Soltar(linea, -camDibujo.transform.up, anchoLinea);
         linea.SetPosition(0, mundo);
         linea.SetPosition(1, mundo + camDibujo.transform.right * 0.001f);
     }

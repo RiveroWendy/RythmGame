@@ -106,12 +106,12 @@ Material:
     - _Cutoff: 0.5
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
-    - _DripAmount: 0.216
+    - _DripAmount: 0.24
     - _DripBulge: 1.21
-    - _DripCount: 18
+    - _DripCount: 13.8
     - _DripLengthVariation: 0.138
     - _DripSpecThreshold: 0.746
-    - _DripWidth: 0.621
+    - _DripWidth: 0.379
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
@@ -121,7 +121,7 @@ Material:
     - _Metallic: 0
     - _NormalStrength: -1.13
     - _OcclusionStrength: 1
-    - _PaintHeight: 0.158
+    - _PaintHeight: 0.084
     - _PainterlySmoothness: 0.363
     - _Parallax: 0.005
     - _QueueOffset: 0
@@ -139,11 +139,11 @@ Material:
     - _ZWrite: 1
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
-    - _Color: {r: 1, g: 0.8084373, b: 0.427451, a: 1}
-    - _DripColor: {r: 0.7735849, g: 0.38787755, b: 0, a: 1}
+    - _Color: {r: 0.7801503, g: 1, b: 0.427451, a: 1}
+    - _DripColor: {r: 0.77254903, g: 0.5679216, b: 0, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
-    - _SpecularColor: {r: 0.6886792, g: 0.64358115, b: 0.126691, a: 1}
+    - _SpecularColor: {r: 0, g: 0.41279733, b: 0.6320754, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
 --- !u!114 &54740835375568416
