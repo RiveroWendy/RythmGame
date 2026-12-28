@@ -1,12 +1,8 @@
-Shader "Custom/PincelPainterly"
+Shader "Custom/PaintingEaselPainterly"
 {
     Properties
     {
-        _WoodColor ("Mango", Color) = (0.62, 0.18, 0.12, 1)
-        _MetalColor ("Virola", Color) = (0.7, 0.72, 0.76, 1)
-        _BristleColor ("Cerdas", Color) = (0.55, 0.38, 0.22, 1)
-        _PaintColor ("Pintura", Color) = (0.15, 0.45, 0.9, 1)
-        _Angle ("Inclinacion (grados)", Range(-180, 180)) = -35
+        [HDR]_Color ("Color del caballete", Color) = (0, 0.9608, 0.8314, 1)
         [HDR]_SpecularColor ("Specular color", Color) = (1, 1, 1, 1)
         _Glossiness ("Smoothness", Range(0,1)) = 0.2
         _ShadingGradient ("Shading gradient", 2D) = "white" {}
@@ -16,7 +12,7 @@ Shader "Custom/PincelPainterly"
         _StrokeBlur ("Difuminado del trazo", Range(0, 5)) = 2
         _StrokeWarp ("Deformacion del trazo", Range(0, 0.2)) = 0.05
         _EdgeDarkening ("Borde de pigmento", Range(0, 0.5)) = 0.15
-        _WaveAmp ("Fuerza de la onda", Range(0, 0.05)) = 0
+        _WaveAmp ("Fuerza de la onda", Range(0, 0.05)) = 0.004
         _WaveFreq ("Frecuencia de la onda", Range(0, 60)) = 20
         _WaveSpeed ("Velocidad de la onda", Range(0, 10)) = 1
         [Enum(Siempre,8,Dentro,3,Fuera,6)] _StencilComp ("Mascara", Float) = 8
@@ -51,8 +47,7 @@ Shader "Custom/PincelPainterly"
             TEXTURE2D(_PainterlyGuide);   SAMPLER(sampler_PainterlyGuide);
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _WoodColor, _MetalColor, _BristleColor, _PaintColor, _SpecularColor;
-                float _Angle;
+                float4 _Color, _SpecularColor;
                 float _Glossiness, _PainterlySmoothness;
                 float _StrokeStrength, _StrokeBlur, _StrokeWarp, _EdgeDarkening;
                 float _WaveAmp, _WaveFreq, _WaveSpeed;
@@ -74,21 +69,17 @@ Shader "Custom/PincelPainterly"
                 return OUT;
             }
 
-            // ---------- Pincel (raymarching) ----------
+            // ---------- Caballete (raymarching) ----------
             float2x2 rotate2d(float a)
             {
                 return float2x2(cos(a), -sin(a), sin(a), cos(a));
             }
 
-            float sdRoundCone(float3 p, float r1, float r2, float h)
+            float opSmoothUnion(float a, float b, float k)
             {
-                float2 q = float2(length(p.xz), p.y);
-                float b = (r1 - r2) / h;
-                float a = sqrt(1.0 - b*b);
-                float k = dot(q, float2(-b, a));
-                if (k < 0.0) return length(q) - r1;
-                if (k > a*h) return length(q - float2(0.0, h)) - r2;
-                return dot(q, float2(a, b)) - r1;
+                k *= 4.0;
+                float h = max(k - abs(a - b), 0.0);
+                return min(a, b) - h*h*0.25/k;
             }
 
             float sdCappedCylinder(float3 p, float h, float r)
@@ -99,38 +90,37 @@ Shader "Custom/PincelPainterly"
 
             float de(float3 p)
             {
-                p.xy = mul(rotate2d(radians(-_Angle)), p.xy);
+                objcol = _Color.rgb;
 
-                // mango
-                float mango = min(sdRoundCone(p - float3(0, -4.0, 0), 0.2, 0.36, 2.8),
-                                  sdRoundCone(p - float3(0, -1.2, 0), 0.36, 0.24, 1.8));
+                // patas delanteras
+                float3 p1 = p - float3(-1.58, 0.45, 0.0);
+                p1.xz = mul(rotate2d(45.0), p1.xz);
+                p1.yz = mul(rotate2d(9.0), p1.yz);
+                float d = sdCappedCylinder(p1, 2.45, 0.1);
 
-                // virola con dos anillos
-                float virola = sdCappedCylinder(p - float3(0, 1.2, 0), 0.6, 0.3) - 0.02;
-                float anillo = sdCappedCylinder(float3(p.x, abs(p.y - 1.2) - 0.45, p.z), 0.06, 0.34);
-                virola = min(virola, anillo);
+                float3 p2 = p - float3(1.09, 0.45, 0.0);
+                p2.xz = mul(rotate2d(30.35), p2.xz);
+                p2.yz = mul(rotate2d(9.0), p2.yz);
+                d = opSmoothUnion(d, sdCappedCylinder(p2, 2.45, 0.1), 0.25);
 
-                // cerdas: aplastadas, con la punta curvada y surcos
-                float3 q = p;
-                float punta = saturate((q.y - 2.5) / 1.6);
-                q.x -= 0.3 * punta * punta;
-                q.z *= 1.4;
-                float cerdas = min(sdRoundCone(q - float3(0, 1.95, 0), 0.28, 0.5, 0.75),
-                                   sdRoundCone(q - float3(0, 2.7, 0), 0.5, 0.03, 1.4));
-                cerdas = (cerdas - 0.01 * sin(q.x * 45.0)) / 1.4;
+                // poste central
+                float3 p3 = p - float3(-0.31, 2.45, 0.0);
+                d = opSmoothUnion(d, sdCappedCylinder(p3, 2.95, 0.1), 0.25);
 
-                float d = min(min(mango, virola), cerdas);
+                // travesano
+                float3 p4 = p - float3(-0.39, -0.23, 0.0);
+                p4.yz = mul(rotate2d(-0.38), p4.yz);
+                p4.xy = mul(rotate2d(1.5), p4.xy);
+                p4 /= 1.05;
+                d = opSmoothUnion(d, sdCappedCylinder(p4, 2.35, 0.1) * 1.05, 0.05);
 
-                if (d == mango) objcol = _WoodColor.rgb;
-                else if (d == virola) objcol = _MetalColor.rgb;
-                else
-                {
-                    // borde irregular entre cerda seca y pintura
-                    float limite = 2.9 + 0.12 * sin(q.x * 14.0);
-                    objcol = q.y > limite ? _PaintColor.rgb : _BristleColor.rgb;
-                }
+                // pata trasera
+                float3 p5 = p - float3(-0.4, 0.2, 1.0);
+                p5.yz = mul(rotate2d(-2.8), p5.yz);
+                p5 /= 1.05;
+                d = opSmoothUnion(d, sdCappedCylinder(p5, 2.35, 0.1) * 1.05, 0.05);
 
-                return d * 0.7;
+                return d * 0.6;
             }
 
             float3 calcNormal(float3 p)
@@ -175,9 +165,12 @@ Shader "Custom/PincelPainterly"
             {
                 float2 wave = sin(IN.uv.yx * _WaveFreq + _Time.y * _WaveSpeed) * _WaveAmp;
                 float2 uv = IN.uv + wave - 0.5;
+                uv.x *= _ScreenParams.x / _ScreenParams.y;
 
-                float3 from = float3(0, 0, -10);
+                float3 from = float3(5.481, 5.967, -19.607);
                 float3 dir = normalize(float3(uv, 1.0));
+                dir.yz = mul(rotate2d(0.224), dir.yz);
+                dir.xz = mul(rotate2d(0.196), dir.xz);
 
                 float td = 0.0;
                 [loop]
@@ -185,7 +178,7 @@ Shader "Custom/PincelPainterly"
                 {
                     float3 p = from + td * dir;
                     float d = de(p);
-                    if (d < det) return half4(painterly(p - dir*det, dir, IN.uv), 1);
+                    if (d < det) return half4(painterly(p - dir*det, dir, IN.uv), _Color.a);
                     if (td > maxdist) break;
                     td += d;
                 }

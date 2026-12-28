@@ -1,4 +1,4 @@
-Shader "Skybox/NocheEstrellada"
+Shader "Skybox/SkyDistortion"
 {
     Properties
     {

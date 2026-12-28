@@ -1,16 +1,12 @@
-Shader "Custom/PaletaPainterly"
+Shader "Custom/PainterlyBrush"
 {
     Properties
     {
-        _WoodColor ("Madera", Color) = (0.68, 0.45, 0.24, 1)
-        _Paint1 ("Pintura Rojo", Color) = (0.85,0.12,0.12,1)
-        _Paint2 ("Pintura Naranja", Color) = (0.95,0.5,0.08,1)
-        _Paint3 ("Pintura Amarillo", Color) = (0.98,0.85,0.1,1)
-        _Paint4 ("Pintura Verde", Color) = (0.2,0.65,0.25,1)
-        _Paint5 ("Pintura Azul", Color) = (0.12,0.4,0.85,1)
-        _Paint6 ("Pintura Violeta", Color) = (0.5,0.22,0.7,1)
-        _Angle ("Giro (grados)", Range(-180, 180)) = 0
-        _Tilt ("Inclinacion 3D", Range(-60, 60)) = 20
+        _WoodColor ("Mango", Color) = (0.62, 0.18, 0.12, 1)
+        _MetalColor ("Virola", Color) = (0.7, 0.72, 0.76, 1)
+        _BristleColor ("Cerdas", Color) = (0.55, 0.38, 0.22, 1)
+        _PaintColor ("Pintura", Color) = (0.15, 0.45, 0.9, 1)
+        _Angle ("Inclinacion (grados)", Range(-180, 180)) = -35
         [HDR]_SpecularColor ("Specular color", Color) = (1, 1, 1, 1)
         _Glossiness ("Smoothness", Range(0,1)) = 0.2
         _ShadingGradient ("Shading gradient", 2D) = "white" {}
@@ -55,8 +51,8 @@ Shader "Custom/PaletaPainterly"
             TEXTURE2D(_PainterlyGuide);   SAMPLER(sampler_PainterlyGuide);
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _WoodColor, _Paint1, _Paint2, _Paint3, _Paint4, _Paint5, _Paint6, _SpecularColor;
-                float _Angle, _Tilt;
+                float4 _WoodColor, _MetalColor, _BristleColor, _PaintColor, _SpecularColor;
+                float _Angle;
                 float _Glossiness, _PainterlySmoothness;
                 float _StrokeStrength, _StrokeBlur, _StrokeWarp, _EdgeDarkening;
                 float _WaveAmp, _WaveFreq, _WaveSpeed;
@@ -78,53 +74,61 @@ Shader "Custom/PaletaPainterly"
                 return OUT;
             }
 
-            // ---------- Paleta (raymarching) ----------
+            // ---------- Pincel (raymarching) ----------
             float2x2 rotate2d(float a)
             {
                 return float2x2(cos(a), -sin(a), sin(a), cos(a));
             }
 
-            // pegote de pintura aplastado sobre la tabla; actualiza distancia y color
-            void pegote(float3 p, float2 centro, float radio, float aplaste,
-                        float3 color, inout float d)
+            float sdRoundCone(float3 p, float r1, float r2, float h)
             {
-                float3 q = p - float3(centro, -0.22);
-                q.xy += 0.07 * sin(q.yx * 7.0 + centro.x * 3.0);   // contorno irregular
-                q.z *= aplaste;
-                float blob = (length(q) - radio) / aplaste;
-                if (blob < d) { d = blob; objcol = color; }
+                float2 q = float2(length(p.xz), p.y);
+                float b = (r1 - r2) / h;
+                float a = sqrt(1.0 - b*b);
+                float k = dot(q, float2(-b, a));
+                if (k < 0.0) return length(q) - r1;
+                if (k > a*h) return length(q - float2(0.0, h)) - r2;
+                return dot(q, float2(a, b)) - r1;
+            }
+
+            float sdCappedCylinder(float3 p, float h, float r)
+            {
+                float2 d = abs(float2(length(p.xz), p.y)) - float2(r, h);
+                return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
             }
 
             float de(float3 p)
             {
                 p.xy = mul(rotate2d(radians(-_Angle)), p.xy);
-                p.yz = mul(rotate2d(radians(_Tilt)), p.yz);
 
-                // silueta 2D: ovalo, muesca y agujero del pulgar
-                float ovalo = (length(p.xy / float2(4.3, 3.2)) - 1.0) * 3.2;
-                float muesca = length(p.xy - float2(1.0, -3.3)) - 1.1;
-                float agujero = (length((p.xy - float2(1.8, -1.0)) / float2(0.55, 0.7)) - 1.0) * 0.55;
-                float silueta = max(ovalo, max(-muesca, -agujero));
+                // mango
+                float mango = min(sdRoundCone(p - float3(0, -4.0, 0), 0.2, 0.36, 2.8),
+                                  sdRoundCone(p - float3(0, -1.2, 0), 0.36, 0.24, 1.8));
 
-                // grosor con cantos redondeados
-                float2 w = float2(silueta, abs(p.z) - 0.2) + 0.08;
-                float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.08;
+                // virola con dos anillos
+                float virola = sdCappedCylinder(p - float3(0, 1.2, 0), 0.6, 0.3) - 0.02;
+                float anillo = sdCappedCylinder(float3(p.x, abs(p.y - 1.2) - 0.45, p.z), 0.06, 0.34);
+                virola = min(virola, anillo);
 
-                float veta = sin(p.y * 9.0 + sin(p.x * 1.7) * 2.5);
-                objcol = _WoodColor.rgb * (0.92 + 0.08 * veta);
+                // cerdas: aplastadas, con la punta curvada y surcos
+                float3 q = p;
+                float punta = saturate((q.y - 2.5) / 1.6);
+                q.x -= 0.3 * punta * punta;
+                q.z *= 1.4;
+                float cerdas = min(sdRoundCone(q - float3(0, 1.95, 0), 0.28, 0.5, 0.75),
+                                   sdRoundCone(q - float3(0, 2.7, 0), 0.5, 0.03, 1.4));
+                cerdas = (cerdas - 0.01 * sin(q.x * 45.0)) / 1.4;
 
-                pegote(p, float2(-3.1, -0.3), 0.50, 2.2, _Paint1.rgb, d);
-                pegote(p, float2(-2.6,  1.3), 0.55, 2.2, _Paint2.rgb, d);
-                pegote(p, float2(-1.2,  2.2), 0.50, 2.2, _Paint3.rgb, d);
-                pegote(p, float2( 0.5,  2.3), 0.55, 2.2, _Paint4.rgb, d);
-                pegote(p, float2( 2.1,  1.8), 0.50, 2.2, _Paint5.rgb, d);
-                pegote(p, float2( 3.2,  0.5), 0.52, 2.2, _Paint6.rgb, d);
+                float d = min(min(mango, virola), cerdas);
 
-                // mezcla: remolino de rojo, amarillo y azul
-                float remolino = sin(p.x * 4.0 + sin(p.y * 3.0) * 2.0);
-                float3 mezcla = lerp(_Paint1.rgb, _Paint3.rgb, smoothstep(-0.5, 0.5, remolino));
-                mezcla = lerp(mezcla, _Paint5.rgb, smoothstep(0.2, 0.9, sin(p.y * 5.0 + p.x * 2.0)));
-                pegote(p, float2(-0.8, -0.5), 1.0, 7.0, mezcla, d);
+                if (d == mango) objcol = _WoodColor.rgb;
+                else if (d == virola) objcol = _MetalColor.rgb;
+                else
+                {
+                    // borde irregular entre cerda seca y pintura
+                    float limite = 2.9 + 0.12 * sin(q.x * 14.0);
+                    objcol = q.y > limite ? _PaintColor.rgb : _BristleColor.rgb;
+                }
 
                 return d * 0.7;
             }

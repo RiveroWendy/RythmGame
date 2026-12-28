@@ -15,7 +15,7 @@ MonoBehaviour:
   beats:
   - position: {x: 0, y: 0}
     time: 10
-  - position: {x: 2, y: 3}
+  - position: {x: 2, y: 5}
     time: 10
-  - position: {x: 3, y: 0}
+  - position: {x: 5, y: 0}
     time: 10

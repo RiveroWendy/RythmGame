@@ -1,4 +1,4 @@
-Shader "Custom/NubeEstrellada"
+Shader "Custom/SDFCloudPainterly"
 {
     Properties
     {

@@ -1,8 +1,16 @@
-Shader "Custom/CaballetePainterly"
+Shader "Custom/PainterlyPalette"
 {
     Properties
     {
-        [HDR]_Color ("Color del caballete", Color) = (0, 0.9608, 0.8314, 1)
+        _WoodColor ("Madera", Color) = (0.68, 0.45, 0.24, 1)
+        _Paint1 ("Pintura Rojo", Color) = (0.85,0.12,0.12,1)
+        _Paint2 ("Pintura Naranja", Color) = (0.95,0.5,0.08,1)
+        _Paint3 ("Pintura Amarillo", Color) = (0.98,0.85,0.1,1)
+        _Paint4 ("Pintura Verde", Color) = (0.2,0.65,0.25,1)
+        _Paint5 ("Pintura Azul", Color) = (0.12,0.4,0.85,1)
+        _Paint6 ("Pintura Violeta", Color) = (0.5,0.22,0.7,1)
+        _Angle ("Giro (grados)", Range(-180, 180)) = 0
+        _Tilt ("Inclinacion 3D", Range(-60, 60)) = 20
         [HDR]_SpecularColor ("Specular color", Color) = (1, 1, 1, 1)
         _Glossiness ("Smoothness", Range(0,1)) = 0.2
         _ShadingGradient ("Shading gradient", 2D) = "white" {}
@@ -12,7 +20,7 @@ Shader "Custom/CaballetePainterly"
         _StrokeBlur ("Difuminado del trazo", Range(0, 5)) = 2
         _StrokeWarp ("Deformacion del trazo", Range(0, 0.2)) = 0.05
         _EdgeDarkening ("Borde de pigmento", Range(0, 0.5)) = 0.15
-        _WaveAmp ("Fuerza de la onda", Range(0, 0.05)) = 0.004
+        _WaveAmp ("Fuerza de la onda", Range(0, 0.05)) = 0
         _WaveFreq ("Frecuencia de la onda", Range(0, 60)) = 20
         _WaveSpeed ("Velocidad de la onda", Range(0, 10)) = 1
         [Enum(Siempre,8,Dentro,3,Fuera,6)] _StencilComp ("Mascara", Float) = 8
@@ -47,7 +55,8 @@ Shader "Custom/CaballetePainterly"
             TEXTURE2D(_PainterlyGuide);   SAMPLER(sampler_PainterlyGuide);
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _Color, _SpecularColor;
+                float4 _WoodColor, _Paint1, _Paint2, _Paint3, _Paint4, _Paint5, _Paint6, _SpecularColor;
+                float _Angle, _Tilt;
                 float _Glossiness, _PainterlySmoothness;
                 float _StrokeStrength, _StrokeBlur, _StrokeWarp, _EdgeDarkening;
                 float _WaveAmp, _WaveFreq, _WaveSpeed;
@@ -69,58 +78,55 @@ Shader "Custom/CaballetePainterly"
                 return OUT;
             }
 
-            // ---------- Caballete (raymarching) ----------
+            // ---------- Paleta (raymarching) ----------
             float2x2 rotate2d(float a)
             {
                 return float2x2(cos(a), -sin(a), sin(a), cos(a));
             }
 
-            float opSmoothUnion(float a, float b, float k)
+            // pegote de pintura aplastado sobre la tabla; actualiza distancia y color
+            void pegote(float3 p, float2 centro, float radio, float aplaste,
+                        float3 color, inout float d)
             {
-                k *= 4.0;
-                float h = max(k - abs(a - b), 0.0);
-                return min(a, b) - h*h*0.25/k;
-            }
-
-            float sdCappedCylinder(float3 p, float h, float r)
-            {
-                float2 d = abs(float2(length(p.xz), p.y)) - float2(r, h);
-                return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
+                float3 q = p - float3(centro, -0.22);
+                q.xy += 0.07 * sin(q.yx * 7.0 + centro.x * 3.0);   // contorno irregular
+                q.z *= aplaste;
+                float blob = (length(q) - radio) / aplaste;
+                if (blob < d) { d = blob; objcol = color; }
             }
 
             float de(float3 p)
             {
-                objcol = _Color.rgb;
+                p.xy = mul(rotate2d(radians(-_Angle)), p.xy);
+                p.yz = mul(rotate2d(radians(_Tilt)), p.yz);
 
-                // patas delanteras
-                float3 p1 = p - float3(-1.58, 0.45, 0.0);
-                p1.xz = mul(rotate2d(45.0), p1.xz);
-                p1.yz = mul(rotate2d(9.0), p1.yz);
-                float d = sdCappedCylinder(p1, 2.45, 0.1);
+                // silueta 2D: ovalo, muesca y agujero del pulgar
+                float ovalo = (length(p.xy / float2(4.3, 3.2)) - 1.0) * 3.2;
+                float muesca = length(p.xy - float2(1.0, -3.3)) - 1.1;
+                float agujero = (length((p.xy - float2(1.8, -1.0)) / float2(0.55, 0.7)) - 1.0) * 0.55;
+                float silueta = max(ovalo, max(-muesca, -agujero));
 
-                float3 p2 = p - float3(1.09, 0.45, 0.0);
-                p2.xz = mul(rotate2d(30.35), p2.xz);
-                p2.yz = mul(rotate2d(9.0), p2.yz);
-                d = opSmoothUnion(d, sdCappedCylinder(p2, 2.45, 0.1), 0.25);
+                // grosor con cantos redondeados
+                float2 w = float2(silueta, abs(p.z) - 0.2) + 0.08;
+                float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - 0.08;
 
-                // poste central
-                float3 p3 = p - float3(-0.31, 2.45, 0.0);
-                d = opSmoothUnion(d, sdCappedCylinder(p3, 2.95, 0.1), 0.25);
+                float veta = sin(p.y * 9.0 + sin(p.x * 1.7) * 2.5);
+                objcol = _WoodColor.rgb * (0.92 + 0.08 * veta);
 
-                // travesano
-                float3 p4 = p - float3(-0.39, -0.23, 0.0);
-                p4.yz = mul(rotate2d(-0.38), p4.yz);
-                p4.xy = mul(rotate2d(1.5), p4.xy);
-                p4 /= 1.05;
-                d = opSmoothUnion(d, sdCappedCylinder(p4, 2.35, 0.1) * 1.05, 0.05);
+                pegote(p, float2(-3.1, -0.3), 0.50, 2.2, _Paint1.rgb, d);
+                pegote(p, float2(-2.6,  1.3), 0.55, 2.2, _Paint2.rgb, d);
+                pegote(p, float2(-1.2,  2.2), 0.50, 2.2, _Paint3.rgb, d);
+                pegote(p, float2( 0.5,  2.3), 0.55, 2.2, _Paint4.rgb, d);
+                pegote(p, float2( 2.1,  1.8), 0.50, 2.2, _Paint5.rgb, d);
+                pegote(p, float2( 3.2,  0.5), 0.52, 2.2, _Paint6.rgb, d);
 
-                // pata trasera
-                float3 p5 = p - float3(-0.4, 0.2, 1.0);
-                p5.yz = mul(rotate2d(-2.8), p5.yz);
-                p5 /= 1.05;
-                d = opSmoothUnion(d, sdCappedCylinder(p5, 2.35, 0.1) * 1.05, 0.05);
+                // mezcla: remolino de rojo, amarillo y azul
+                float remolino = sin(p.x * 4.0 + sin(p.y * 3.0) * 2.0);
+                float3 mezcla = lerp(_Paint1.rgb, _Paint3.rgb, smoothstep(-0.5, 0.5, remolino));
+                mezcla = lerp(mezcla, _Paint5.rgb, smoothstep(0.2, 0.9, sin(p.y * 5.0 + p.x * 2.0)));
+                pegote(p, float2(-0.8, -0.5), 1.0, 7.0, mezcla, d);
 
-                return d * 0.6;
+                return d * 0.7;
             }
 
             float3 calcNormal(float3 p)
@@ -165,12 +171,9 @@ Shader "Custom/CaballetePainterly"
             {
                 float2 wave = sin(IN.uv.yx * _WaveFreq + _Time.y * _WaveSpeed) * _WaveAmp;
                 float2 uv = IN.uv + wave - 0.5;
-                uv.x *= _ScreenParams.x / _ScreenParams.y;
 
-                float3 from = float3(5.481, 5.967, -19.607);
+                float3 from = float3(0, 0, -10);
                 float3 dir = normalize(float3(uv, 1.0));
-                dir.yz = mul(rotate2d(0.224), dir.yz);
-                dir.xz = mul(rotate2d(0.196), dir.xz);
 
                 float td = 0.0;
                 [loop]
@@ -178,7 +181,7 @@ Shader "Custom/CaballetePainterly"
                 {
                     float3 p = from + td * dir;
                     float d = de(p);
-                    if (d < det) return half4(painterly(p - dir*det, dir, IN.uv), _Color.a);
+                    if (d < det) return half4(painterly(p - dir*det, dir, IN.uv), 1);
                     if (td > maxdist) break;
                     td += d;
                 }

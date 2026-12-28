@@ -1,4 +1,4 @@
-Shader "Custom/MarcoDorado"
+Shader "Custom/GoldFrame"
 {
     Properties
     {

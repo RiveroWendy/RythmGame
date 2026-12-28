@@ -1,336 +1,335 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Pool;
 using UnityEngine.Rendering;
-
+using UnityEngine.Serialization;
 
 [RequireComponent(typeof(LineRenderer))]
 public class DrawStroke : MonoBehaviour
 {
     [Header("Cámaras y lienzo")]
-    public Camera camDibujo;      
-    public Camera camLienzo;
-    public RenderTexture lienzo;
+    [SerializeField, FormerlySerializedAs("camDrawing")] private Camera _drawingCamera;
+    [SerializeField, FormerlySerializedAs("camCanvas")] private Camera _canvasCamera;
+    [SerializeField, FormerlySerializedAs("canvas")] private RenderTexture _canvasTexture;
 
     [Header("Trazo")]
-    public float distancia = 5f;  
-    public float anchoLinea = 0.05f;
-    public float distanciaMinima = 0.02f;
-    public float retardoEstampado = 2f;
-
-    [Header("Punto (clic)")]
-    public float tamanoPunto = 3f;   
+    [SerializeField, FormerlySerializedAs("distancia")] private float _depth = 5f;
+    [SerializeField, FormerlySerializedAs("anchoLinea")] private float _lineWidth = 0.05f;
+    [SerializeField, FormerlySerializedAs("distanciaMinima")] private float _minPointDistance = 0.02f;
+    [SerializeField, FormerlySerializedAs("tamanoPunto")] private float _dotScale = 3f;
 
     [Header("Precisión")]
-    public float umbralPreciso = 70f;
-    public float umbralFluido = 35f;
-    
-
-    (float, bool)? golpe;          
-    float precisionActual = 100f;
+    [SerializeField, FormerlySerializedAs("umbralPreciso")] private float _preciseThreshold = 70f;
+    [SerializeField, FormerlySerializedAs("umbralFluido")] private float _fluidThreshold = 35f;
 
     [Header("Pool")]
-    public bool reciclarTrasEstampar = false;
-    public int capacidadPool = 32;
-    public int maximoEnPool = 128;
+    [Tooltip("Activar solo si la cámara del lienzo no limpia en cada render")]
+    [SerializeField, FormerlySerializedAs("reciclarTrasEstampar")] private bool _recycleAfterStamp;
+    [SerializeField, FormerlySerializedAs("capacidadPool")] private int _poolCapacity = 32;
+    [SerializeField, FormerlySerializedAs("maximoEnPool")] private int _poolMaxSize = 128;
 
-    Camera camPrincipal;
-    Material material;
-    Transform contenedor;
-    UnityEngine.Pool.ObjectPool<LineRenderer> pool;
-    readonly HashSet<LineRenderer> activos = new HashSet<LineRenderer>();
-    LineRenderer linea;          
-    int layerLienzo, layerDibujo;
-    bool lienzoSucio;
+    private const int DotPoints = 16;
 
-    MaterialPropertyBlock bloque; 
-    Color colorActual;
-    float tono;
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int SoftnessId = Shader.PropertyToID("_Suavidad");
+    private static readonly int BorderWidthId = Shader.PropertyToID("_BorderWidth");
+    private static readonly int DarkEdgeId = Shader.PropertyToID("_BordeOscuro");
+    private static readonly int BorderNoiseId = Shader.PropertyToID("_BorderNoise");
+    private static readonly int BloomsId = Shader.PropertyToID("_Flores");
+    private static readonly int SeedId = Shader.PropertyToID("_Semilla");
+
+    private enum Water { Low, Medium, High }   // preciso, fluido, desborde
+
+    private readonly HashSet<LineRenderer> _activeLines = new HashSet<LineRenderer>();
+    private UnityEngine.Pool.ObjectPool<LineRenderer> _pool;
+    private MaterialPropertyBlock _block;
+    private Camera _mainCamera;
+    private Material _material;
+    private Transform _container;
+    private LineRenderer _currentLine;
+    private (float precision, bool single)? _pendingHit;
+    private Water _water = Water.Low;
+    private Color _color;
+    private float _hue;
+    private int _drawLayer, _canvasLayer;
+
+    // ---------- API pública ----------
 
     public void CambiarColor()
     {
-        tono = Mathf.Repeat(tono + Random.Range(0.2f, 0.8f), 1f);
-        colorActual = Color.HSVToRGB(tono, Random.Range(0.25f, 0.45f), Random.Range(0.92f, 1f));
-    }
-
-    void Awake()
-    {
-        camPrincipal = Camera.main;
-        bloque = new MaterialPropertyBlock();
-        tono = Random.value;
-        CambiarColor();
-        material = GetComponent<LineRenderer>().sharedMaterial;
-        layerDibujo = LayerMask.NameToLayer("Draw");
-        layerLienzo = LayerMask.NameToLayer("Lienzo");
-        contenedor = new GameObject("Trazos").transform;
-
-        pool = new UnityEngine.Pool.ObjectPool<LineRenderer>(
-            createFunc: CreateStroke,
-            actionOnGet: l => l.gameObject.SetActive(true),
-            actionOnRelease: DisablingStroke,
-            actionOnDestroy: l => { if (l != null) Destroy(l.gameObject); },
-            defaultCapacity: capacidadPool,
-            maxSize: maximoEnPool);
-
-        camLienzo.enabled = false;
-        CleanCanvas();
-    }
-
-    void OnEnable() => Beat.Golpe += AlGolpear;
-
-    void OnDisable()
-    {
-        Beat.Golpe -= AlGolpear;
-        FinishLine();
-    }
-
-    void AlGolpear(float precision, bool suelto) => golpe = (precision, suelto);
-
-    void OnDestroy()
-    {
-        pool?.Dispose();
-        if (contenedor != null) Destroy(contenedor.gameObject);
-    }
-
-    void LateUpdate()
-    {
-        if (lienzoSucio) RenderCanvas();
-
-        var mouse = Mouse.current;
-        if (mouse == null) return;
-
-        Vector2 pantalla = mouse.position.ReadValue();
-        Vector3 mundo = camDibujo.ScreenToWorldPoint(
-            new Vector3(pantalla.x, pantalla.y, distancia));
-
-        // Cada golpe deja una mancha según su precisión
-        if (golpe.HasValue)
-        {
-            var (precision, suelto) = golpe.Value;
-            golpe = null;
-            FinishLine();
-            precisionActual = precision;
-            if (suelto) StampLine(CreateDot(mundo));
-            if (suelto) return;
-        }
-
-        // Al soltar termina el arrastre y se cierra el trazo
-        if (!mouse.leftButton.isPressed)
-        {
-            if (BeatChain.Current != null) BeatChain.Current.Dragging = false;
-            FinishLine();
-            return;
-        }
-
-        if (!mouse.leftButton.isPressed || !CanDraw(pantalla))
-        {
-            FinishLine();
-            return;
-        }
-
-        if (linea == null) linea = StartLine(mundo);
-        else AddDot(mundo);
-    }
-
-    // ---------- Pool ----------
-
-    LineRenderer CreateStroke()
-    {
-        var go = new GameObject("Trazo");
-        go.transform.SetParent(contenedor);
-
-        var l = go.AddComponent<LineRenderer>();
-        l.sharedMaterial = material;
-        l.useWorldSpace = true;
-        //go.AddComponent<GoteoTrazo>();
-        return l;
-    }
-
-    void DisablingStroke(LineRenderer l)
-    {
-        l.positionCount = 0;
-        l.gameObject.SetActive(false);
-    }
-
-    void ReleaseLine(LineRenderer l)
-    {
-        if (l != null && activos.Remove(l)) pool.Release(l);
-    }
-
-    // ---------- Trazos ----------
-
-    LineRenderer GetLine()
-    {
-        var l = pool.Get();
-        activos.Add(l);
-        l.gameObject.layer = layerDibujo;
-
-        AplicarAspecto(l);   
-        return l;
-    }
-
-    // Preciso = poca agua, Fluido = media, Desborde = mucha
-    void AplicarAspecto(LineRenderer l)
-    {
-        Color color = colorActual;
-        float suavidad = 0.015f, anchoBorde = 0.08f, borde = 0.45f;
-        float ruido = 0.06f, flores = 0f;
-
-        if (precisionActual < umbralFluido)          
-        {
-            float gris = color.grayscale;
-            color = Color.Lerp(color, new Color(gris, gris, gris), 0.6f);
-            color = Color.Lerp(color, Color.white, 0.1f);   
-            color.a = 0.45f;
-            suavidad = 0.18f; borde = 0.1f; ruido = 0.2f; flores = 1f;
-        }
-        else if (precisionActual < umbralPreciso)   
-        {
-            color = Color.Lerp(color, Color.white, 0.1f);   
-            color.a = 0.75f;
-            suavidad = 0.14f; borde = 0.05f; ruido = 0.1f; flores = 0.2f;
-        }
-
-        bloque.SetColor("_Color", color);
-        bloque.SetFloat("_Suavidad", suavidad);
-        bloque.SetFloat("_BorderWidth", anchoBorde);
-        bloque.SetFloat("_BordeOscuro", borde);
-        bloque.SetFloat("_BorderNoise", ruido);
-        bloque.SetFloat("_Flores", flores);
-        bloque.SetFloat("_Semilla", Random.Range(0f, 50f));
-        l.SetPropertyBlock(bloque);
-    }
-
-    // La mancha se expande cuanta más agua tiene
-    float EscalaPorAgua() =>
-        precisionActual >= umbralPreciso ? 1f :
-        precisionActual >= umbralFluido ? 1.4f : 2f;
-
-    LineRenderer StartLine(Vector3 mundo)
-    {
-        var l = GetLine();
-
-        // la línea puede venir del pool usada como mancha: se restaura todo
-        l.numCapVertices = 8;
-        l.numCornerVertices = 4;
-        l.widthCurve = AnimationCurve.Constant(0f, 1f, 1f);
-        l.widthMultiplier = anchoLinea;
-        l.positionCount = 1;
-        l.SetPosition(0, mundo);
-
-        return l;
-    }
-
-    LineRenderer CreateDot(Vector3 centro)
-    {
-        const int puntos = 16;
-        var l = GetLine();
-        float diametro = anchoLinea * tamanoPunto * EscalaPorAgua();
-
-        float angulo = Random.Range(0f, Mathf.PI * 2f);   // cada mancha gira distinto
-        Vector3 eje = camDibujo.transform.right * Mathf.Cos(angulo)
-                    + camDibujo.transform.up * Mathf.Sin(angulo);
-
-        l.numCapVertices = 0;
-        l.numCornerVertices = 0;
-        l.positionCount = puntos;
-
-        var curva = new AnimationCurve();
-        for (int i = 0; i < puntos; i++)
-        {
-            float t = i / (puntos - 1f);
-            float x = t * 2f - 1f;                         // de -1 a 1
-            l.SetPosition(i, centro + eje * (x * diametro * 0.5f));
-
-            float circulo = Mathf.Sqrt(Mathf.Max(0f, 1f - x * x));
-            curva.AddKey(t, circulo * Random.Range(0.8f, 1.2f));
-        }
-
-        l.widthCurve = curva;
-        l.widthMultiplier = diametro;
-        return l;
-    }
-
-    void AddDot(Vector3 mundo)
-    {
-        Vector3 ultimo = linea.GetPosition(linea.positionCount - 1);
-        if ((mundo - ultimo).sqrMagnitude <= distanciaMinima * distanciaMinima) return;
-
-        linea.positionCount++;
-        linea.SetPosition(linea.positionCount - 1, mundo);
-    }
-
-    void FinishLine()
-    {
-        if (linea == null) return;
-
-        if (linea.positionCount > 1) StampLine(linea);
-        else ReleaseLine(linea);
-        linea = null;
-    }
-
-    IEnumerator StampDelay(LineRenderer l)
-    {
-        yield return new WaitForSeconds(retardoEstampado);
-        if (l != null) StampLine(l);
-    }
-
-    // ---------- Lienzo ----------
-
-    void StampLine(LineRenderer l)
-    {
-        l.gameObject.layer = layerLienzo;
-        RenderCanvas();
-        if (reciclarTrasEstampar) ReleaseLine(l);
+        // salta al menos un 20% del círculo cromático para que se note
+        _hue = Mathf.Repeat(_hue + Random.Range(0.2f, 0.8f), 1f);
+        _color = Color.HSVToRGB(_hue, Random.Range(0.25f, 0.45f), Random.Range(0.92f, 1f));
     }
 
     public void CleanCanvas()
     {
-        StopAllCoroutines();   // cancela estampados pendientes
-        linea = null;
-        lienzoSucio = false;
+        _currentLine = null;
+        foreach (var line in new List<LineRenderer>(_activeLines)) ReleaseLine(line);
 
-        foreach (var l in new List<LineRenderer>(activos)) ReleaseLine(l);
-
-        var previo = RenderTexture.active;
-        RenderTexture.active = lienzo;
+        RenderTexture previous = RenderTexture.active;
+        RenderTexture.active = _canvasTexture;
         GL.Clear(true, true, Color.clear);
-        RenderTexture.active = previo;
+        RenderTexture.active = previous;
     }
 
-    void MarcarSucio() => lienzoSucio = true;
+    // ---------- Ciclo de Unity ----------
 
-    void RenderCanvas()
+    private void Awake()
     {
-        lienzoSucio = false;
+        _mainCamera = Camera.main;
+        _material = GetComponent<LineRenderer>().sharedMaterial;
+        _block = new MaterialPropertyBlock();
+        _drawLayer = LayerMask.NameToLayer("Draw");
+        _canvasLayer = LayerMask.NameToLayer("Lienzo");
+        _container = new GameObject("Trazos").transform;
 
-        var request = new RenderPipeline.StandardRequest();
-        if (RenderPipeline.SupportsRenderRequest(camLienzo, request))
+        _pool = new UnityEngine.Pool.ObjectPool<LineRenderer>(
+            createFunc: CreateLine,
+            actionOnGet: line => line.gameObject.SetActive(true),
+            actionOnRelease: DisableLine,
+            actionOnDestroy: line => { if (line) Destroy(line.gameObject); },
+            defaultCapacity: _poolCapacity,
+            maxSize: _poolMaxSize);
+
+        _hue = Random.value;
+        CambiarColor();
+
+        _canvasCamera.enabled = false;
+        CleanCanvas();
+    }
+
+    private void OnEnable() => Beat.Golpe += OnBeatHit;
+
+    private void OnDisable()
+    {
+        Beat.Golpe -= OnBeatHit;
+        FinishLine();
+    }
+
+    private void OnDestroy()
+    {
+        _pool?.Dispose();
+        if (_container) Destroy(_container.gameObject);
+    }
+
+    private void LateUpdate()
+    {
+        Mouse mouse = Mouse.current;
+        if (mouse == null) return;
+
+        Vector2 screenPos = mouse.position.ReadValue();
+        Vector3 worldPos = _drawingCamera.ScreenToWorldPoint(
+            new Vector3(screenPos.x, screenPos.y, _depth));
+
+        if (_pendingHit.HasValue && ProcessHit(worldPos)) return;
+
+        if (!mouse.leftButton.isPressed) EndDrag();
+        else if (!CanDraw(screenPos)) FinishLine();
+        else ExtendLine(worldPos);
+    }
+
+    // ---------- Golpes y dibujo ----------
+
+    private void OnBeatHit(float precision, bool single) => _pendingHit = (precision, single);
+
+    // Devuelve true si fue un beat suelto: no hay nada más que dibujar
+    private bool ProcessHit(Vector3 position)
+    {
+        var (precision, single) = _pendingHit.Value;
+        _pendingHit = null;
+
+        FinishLine();
+        _water = WaterFor(precision);
+        if (single) Stamp(CreateDot(position));
+        return single;
+    }
+
+    private Water WaterFor(float precision)
+    {
+        if (precision >= _preciseThreshold) return Water.Low;
+        return precision >= _fluidThreshold ? Water.Medium : Water.High;
+    }
+
+    private void EndDrag()
+    {
+        if (BeatChain.Current != null) BeatChain.Current.Dragging = false;
+        FinishLine();
+    }
+
+    private void ExtendLine(Vector3 position)
+    {
+        if (!_currentLine)
         {
-            request.destination = lienzo;
-            RenderPipeline.SubmitRenderRequest(camLienzo, request);
+            _currentLine = StartLine(position);
+            return;
+        }
+
+        Vector3 last = _currentLine.GetPosition(_currentLine.positionCount - 1);
+        if ((position - last).sqrMagnitude <= _minPointDistance * _minPointDistance) return;
+
+        _currentLine.positionCount++;
+        _currentLine.SetPosition(_currentLine.positionCount - 1, position);
+    }
+
+    private void FinishLine()
+    {
+        if (!_currentLine) return;
+
+        // con un solo punto no hubo arrastre
+        if (_currentLine.positionCount > 1) Stamp(_currentLine);
+        else ReleaseLine(_currentLine);
+        _currentLine = null;
+    }
+
+    private bool CanDraw(Vector2 screenPos)
+    {
+        // durante una cadena se puede pintar entre beats
+        if (BeatChain.Current != null) return true;
+
+        Ray ray = _mainCamera.ScreenPointToRay(screenPos);
+
+        if (Physics.Raycast(ray, out RaycastHit hit3D) &&
+            hit3D.collider.GetComponentInParent<Beat>()) return true;
+
+        RaycastHit2D hit2D = Physics2D.GetRayIntersection(ray);
+        return hit2D.collider && hit2D.collider.GetComponentInParent<Beat>();
+    }
+
+    // ---------- Líneas ----------
+
+    private LineRenderer CreateLine()
+    {
+        var go = new GameObject("Trazo");
+        go.transform.SetParent(_container);
+
+        var line = go.AddComponent<LineRenderer>();
+        line.sharedMaterial = _material;
+        line.useWorldSpace = true;
+        return line;
+    }
+
+    private void DisableLine(LineRenderer line)
+    {
+        line.positionCount = 0;
+        line.gameObject.SetActive(false);
+    }
+
+    private LineRenderer GetLine()
+    {
+        LineRenderer line = _pool.Get();
+        _activeLines.Add(line);
+        line.gameObject.layer = _drawLayer;
+        ApplyStyle(line);   // queda fijo en este trazo
+        return line;
+    }
+
+    private void ReleaseLine(LineRenderer line)
+    {
+        // Remove evita devolver dos veces la misma línea
+        if (line && _activeLines.Remove(line)) _pool.Release(line);
+    }
+
+    private LineRenderer StartLine(Vector3 position)
+    {
+        LineRenderer line = GetLine();
+
+        // puede venir del pool usada como mancha: se restaura todo
+        line.numCapVertices = 8;
+        line.numCornerVertices = 4;
+        line.widthCurve = AnimationCurve.Constant(0f, 1f, 1f);
+        line.widthMultiplier = _lineWidth;
+        line.positionCount = 1;
+        line.SetPosition(0, position);
+        return line;
+    }
+
+    // Mancha irregular: el ancho varía a lo largo de un tramo corto
+    private LineRenderer CreateDot(Vector3 center)
+    {
+        LineRenderer line = GetLine();
+        float diameter = _lineWidth * _dotScale * SizeFor(_water);
+
+        float angle = Random.Range(0f, Mathf.PI * 2f);
+        Vector3 axis = _drawingCamera.transform.right * Mathf.Cos(angle)
+                     + _drawingCamera.transform.up * Mathf.Sin(angle);
+
+        line.numCapVertices = 0;
+        line.numCornerVertices = 0;
+        line.positionCount = DotPoints;
+
+        var curve = new AnimationCurve();
+        for (int i = 0; i < DotPoints; i++)
+        {
+            float t = i / (DotPoints - 1f);
+            float x = t * 2f - 1f;   // de -1 a 1
+            line.SetPosition(i, center + axis * (x * diameter * 0.5f));
+
+            float circle = Mathf.Sqrt(Mathf.Max(0f, 1f - x * x));
+            curve.AddKey(t, circle * Random.Range(0.8f, 1.2f));
+        }
+
+        line.widthCurve = curve;
+        line.widthMultiplier = diameter;
+        return line;
+    }
+
+    // ---------- Aspecto ----------
+
+    private static float SizeFor(Water water) =>
+        water == Water.Low ? 1f : water == Water.Medium ? 1.4f : 2f;
+
+    private void ApplyStyle(LineRenderer line)
+    {
+        Color color = _color;
+        float softness = 0.015f, darkEdge = 0.45f, noise = 0.06f, blooms = 0f;
+
+        if (_water == Water.Medium)
+        {
+            color = Color.Lerp(color, Color.white, 0.1f);
+            color.a = 0.75f;
+            softness = 0.14f; darkEdge = 0.05f; noise = 0.1f; blooms = 0.2f;
+        }
+        else if (_water == Water.High)
+        {
+            float gray = color.grayscale;
+            color = Color.Lerp(color, new Color(gray, gray, gray), 0.6f);
+            color = Color.Lerp(color, Color.white, 0.1f);
+            color.a = 0.45f;
+            softness = 0.18f; darkEdge = 0.1f; noise = 0.2f; blooms = 1f;
+        }
+
+        _block.SetColor(ColorId, color);
+        _block.SetFloat(SoftnessId, softness);
+        _block.SetFloat(BorderWidthId, 0.08f);
+        _block.SetFloat(DarkEdgeId, darkEdge);
+        _block.SetFloat(BorderNoiseId, noise);
+        _block.SetFloat(BloomsId, blooms);
+        _block.SetFloat(SeedId, Random.Range(0f, 50f));
+        line.SetPropertyBlock(_block);
+    }
+
+    // ---------- Lienzo ----------
+
+    private void Stamp(LineRenderer line)
+    {
+        line.gameObject.layer = _canvasLayer;
+        RenderCanvas();
+        if (_recycleAfterStamp) ReleaseLine(line);
+    }
+
+    private void RenderCanvas()
+    {
+        var request = new RenderPipeline.StandardRequest();
+        if (RenderPipeline.SupportsRenderRequest(_canvasCamera, request))
+        {
+            request.destination = _canvasTexture;
+            RenderPipeline.SubmitRenderRequest(_canvasCamera, request);
         }
         else
         {
-            camLienzo.Render();
+            _canvasCamera.Render();
         }
-    }
-
-    bool CanDraw(Vector2 pantalla)
-    {
-        // Cadena en arrastre: se puede pintar el recorrido entre beats
-        if (BeatChain.Current != null) return true;
-
-        Ray ray = camPrincipal.ScreenPointToRay(pantalla);
-
-        if (Physics.Raycast(ray, out RaycastHit hit3D) &&
-            hit3D.collider.GetComponentInParent<Beat>() != null)
-            return true;
-
-        RaycastHit2D hit2D = Physics2D.GetRayIntersection(ray);
-        return hit2D.collider != null &&
-               hit2D.collider.GetComponentInParent<Beat>() != null;
     }
 }

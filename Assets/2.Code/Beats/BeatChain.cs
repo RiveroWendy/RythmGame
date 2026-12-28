@@ -1,13 +1,12 @@
 public class BeatChain
 {
-    public static BeatChain Current;   // la cadena que se está arrastrando ahora
+    public static BeatChain Current { get; private set; } // la cadena en arrastre
 
-    public int Next;
-    public bool Broken;
     private readonly int _total;
+    private int _resolvedCount;   // beats golpeados o fallados
     private bool _dragging;
 
-    public BeatChain(int total) { _total = total; }
+    public BeatChain(int total) => _total = total;
 
     public bool Dragging
     {
@@ -22,13 +21,10 @@ public class BeatChain
 
     public void Advance()
     {
-        Next++;
-        if (Next >= _total) Dragging = false;   // cadena completada
+        _resolvedCount++;
+        if (_resolvedCount >= _total) Dragging = false; // cadena completada
     }
 
-    public void Break()
-    {
-        Broken = true;
-        Dragging = false;
-    }
+    // lo estático sobrevive al recargar la escena
+    public static void ClearCurrent() => Current = null;
 }

@@ -10,18 +10,6 @@ public class AudioManager : MonoBehaviour
     [SerializeField] private AudioClip _clickSFX; //
     public static AudioManager instance;
 
-    private void Awake()
-    {
-        //if (instance == null)
-        //{
-        //    instance = this;
-        //    DontDestroyOnLoad(gameObject);
-        //}
-        //else
-        //{
-        //    Destroy(gameObject);
-        //}
-    }
     private void Start()
     {
         //if (instance == this)
